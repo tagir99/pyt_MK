@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Мини-TTD — транспортный магнат</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:13px/1.35 Verdana,Arial,sans-serif;background:#2b3a2b;color:#eee;display:flex;flex-direction:column;height:100vh;overflow:hidden}
+#top{background:#5a4a32;border-bottom:2px solid #2a2218;padding:5px 8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#top .stat{background:#2a2218;padding:3px 8px;border-radius:3px;white-space:nowrap}
+button{font:inherit;background:#8a7a5a;color:#fff;border:2px outset #b8a888;padding:3px 8px;cursor:pointer}
+button:hover{background:#9c8c6c}
+button.on{background:#3d7a3d;border-style:inset}
+button:disabled{opacity:.45;cursor:default}
+#main{flex:1;display:flex;min-height:0}
+#tools{width:118px;background:#4a4030;padding:6px;display:flex;flex-direction:column;gap:5px}
+#tools button{text-align:left}
+#wrap{flex:1;min-width:0;display:flex;flex-direction:column;background:#111;overflow:auto}
+canvas{width:100%;max-width:1200px;display:block;cursor:crosshair;image-rendering:pixelated}
+#hint{padding:4px 8px;background:#222;color:#cc9;min-height:24px}
+#side{width:300px;background:#3a3428;padding:6px 8px;overflow-y:auto}
+#side h3{margin:8px 0 4px;font-size:13px;color:#ffd866;border-bottom:1px solid #665}
+.v{padding:3px 4px;margin:2px 0;background:#2a261c;cursor:pointer;border-left:4px solid #888}
+.v:hover{background:#443c2c}
+.v.sel{outline:1px solid #ffd866}
+.pos{color:#8f8}.neg{color:#f88}
+#log{height:74px;overflow-y:auto;background:#1c1c16;padding:3px 8px;font-size:12px;border-top:2px solid #2a2218}
+#dlg{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:9}
+#dlg.hidden{display:none}
+#dlg .box{background:#4a4030;border:3px outset #8a7a5a;padding:14px 18px;max-width:640px;max-height:90vh;overflow:auto}
+#dlg h2{margin:0 0 8px;color:#ffd866;font-size:16px}
+.mod{background:#2a261c;padding:6px;margin:5px 0}
+small{color:#bba}
+</style>
+</head>
+<body>
+<div id="top">
+  <b>🚚 Мини-TTD</b>
+  <span class="stat" id="sMoney"></span>
+  <span class="stat" id="sLoan"></span>
+  <span class="stat" id="sVal"></span>
+  <span class="stat" id="sDate"></span>
+  <span id="speeds">
+    <button data-s="0">⏸</button><button data-s="1">▶</button><button data-s="3">▶▶</button><button data-s="8">▶▶▶</button>
+  </span>
+  <button onclick="confirmNew()">Новая игра</button>
+  <button onclick="saveGame()">Сохранить</button>
+  <button onclick="loadGame()">Загрузить</button>
+  <button onclick="showHelp()">Справка</button>
+</div>
+<div id="main">
+  <div id="tools"></div>
+  <div id="wrap"><canvas id="cv" width="960" height="624"></canvas><div id="hint"></div></div>
+  <div id="side"></div>
+</div>
+<div id="log"></div>
+<div id="dlg" class="hidden"><div class="box" id="dlgBox"></div></div>
+
+<script>
+// ===================== КОНСТАНТЫ =====================
+const W=40,H=26,T=24,DAY_MS=500,START_YEAR=1950,MAX_LOAN=300000;
+const MON=['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'];
+const D4=[[1,0],[-1,0],[0,1],[0,-1]];
+const CARGO={
+  pass:{n:'Пассажиры',rate:3.2},coal:{n:'Уголь',rate:4.5},wood:{n:'Древесина',rate:4.0},
+  grain:{n:'Зерно',rate:4.2},goods:{n:'Товары',rate:6.5},food:{n:'Продукты',rate:6.0}
+};
+const KIND={
+  town:{n:'Город',ic:'🏠',acc:['pass','goods','food']},
+  coal:{n:'Угольная шахта',ic:'⛏️',prod:{coal:75},acc:[],col:'#3c3c3c'},
+  power:{n:'Электростанция',ic:'⚡',acc:['coal'],col:'#a04848'},
+  forest:{n:'Лесхоз',ic:'🌲',prod:{wood:65},acc:[],col:'#1f5a2c'},
+  saw:{n:'Лесопилка',ic:'🪵',acc:['wood'],conv:{wood:'goods'},col:'#9a6a30'},
+  farm:{n:'Ферма',ic:'🌾',prod:{grain:65},acc:[],col:'#b8b040'},
+  foodf:{n:'Пищевая фабрика',ic:'🏭',acc:['grain'],conv:{grain:'food'},col:'#7878a0'}
+};
+const MODELS=[
+  {n:'Автобус «Регал»',pass:1,cap:30,sp:0.9,cost:7000,run:190,year:1950,col:'#ffd23f'},
+  {n:'Грузовик «Балог»',pass:0,cap:20,sp:0.8,cost:8000,run:220,year:1950,col:'#e4572e'},
+  {n:'Автобус «Леопард»',pass:1,cap:42,sp:1.4,cost:15000,run:320,year:1962,col:'#ffe98a'},
+  {n:'Грузовик «Уитт»',pass:0,cap:30,sp:1.3,cost:17000,run:360,year:1962,col:'#ff8a5c'},
+  {n:'Автобус «Форсайт»',pass:1,cap:55,sp:2.0,cost:28000,run:480,year:1978,col:'#fff'},
+  {n:'Грузовик «Голиаф»',pass:0,cap:42,sp:1.8,cost:31000,run:540,year:1978,col:'#ff4fa3'}
+];
+const COST={road:300,bridge:1500,station:1500,bulldoze:100,tree:80};
+const TOOLS=[
+  ['info','🔍 Осмотр','Щёлкните по городу, предприятию, станции или машине, чтобы увидеть сведения.'],
+  ['road','🛣 Дорога','Дорога £300 за клетку, мост через воду £1500, вырубка леса +£80. Можно тянуть мышью.'],
+  ['station','🚏 Станция','Станция £1500. Обслуживает объекты в радиусе 2 клеток (жёлтая рамка).'],
+  ['route','🚚 Маршрут','Щёлкните по первой станции, затем по второй — откроется окно покупки транспорта.'],
+  ['bulldoze','💥 Снос','Снос дороги/станции/леса — £100. Станцию с назначенным транспортом снести нельзя.']
+];
+const TOWN_NAMES=['Брэдфорд','Нортвиль','Сэндхилл','Гринфилд','Литтлтон','Марвуд','Ферндейл','Олдбридж'];
+
+// ===================== СОСТОЯНИЕ =====================
+let S=null,tool='info',speed=1,hover=null,sel=null,routeA=null,mouseDown=false,fx=[];
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+const $=id=>document.getElementById(id);
+const rnd=n=>Math.floor(Math.random()*n);
+const fmt=n=>(n<0?'-':'')+'£'+Math.abs(Math.round(n)).toLocaleString('ru-RU');
+const tile=(x,y)=>(x>=0&&y>=0&&x<W&&y<H)?S.map[y*W+x]:null;
+const year=()=>START_YEAR+Math.floor(S.day/360);
+const dateStr=()=>(S.day%30+1)+' '+MON[Math.floor(S.day%360/30)]+' '+year();
+const getSt=id=>S.sts.find(s=>s.id===id);
+const getVeh=id=>S.vehs.find(v=>v.id===id);
+
+function log(t){S.log.unshift('['+dateStr()+'] '+t);if(S.log.length>40)S.log.pop();renderLog();}
+function renderLog(){$('log').innerHTML=S.log.map(l=>'<div>'+l+'</div>').join('');}
+
+// ===================== ГЕНЕРАЦИЯ КАРТЫ =====================
+function placeEnt(k,num){
+  for(let a=0;a<800;a++){
+    const x=2+rnd(W-5),y=2+rnd(H-5);
+    if(S.ents.some(e=>Math.max(Math.abs(e.x-x),Math.abs(e.y-y))<5))continue;
+    let tiles=[];
+    if(k==='town'){for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)if((!dx&&!dy)||Math.random()<.6)tiles.push([x+dx,y+dy]);}
+    else tiles=[[x,y],[x+1,y],[x,y+1],[x+1,y+1]];
+    if(tiles.some(p=>tile(p[0],p[1]).t==='w'))continue;
+    const e={k,x,y,tiles,frac:{},pend:{},deliv:0};
+    if(k==='town'){e.name=TOWN_NAMES[num%TOWN_NAMES.length];e.pop=300+rnd(500);}
+    else{e.name=KIND[k].n+' '+(num+1);if(KIND[k].prod){e.prod={};for(const c in KIND[k].prod)e.prod[c]=KIND[k].prod[c]+rnd(25)-10;}}
+    const idx=S.ents.length;S.ents.push(e);
+    tiles.forEach(p=>{const t=tile(p[0],p[1]);t.e=idx;t.t='g';});
+    return true;
+  }
+  return false;
+}
+function newGame(){
+  const plan=['town','town','town','town','coal','power','forest','saw','farm','foodf','coal','forest','farm','power'];
+  for(let attempt=0;attempt<30;attempt++){
+    S={map:[],ents:[],sts:[],vehs:[],money:100000,loan:100000,day:0,tk:0,nid:1,log:[],
+       fin:{inc:0,exp:0,pinc:0,pexp:0},neg:0,won:false,over:false};
+    for(let i=0;i<W*H;i++)S.map.push({t:'g',road:0,st:0,e:-1});
+    for(let k=0;k<5;k++){let x=rnd(W),y=rnd(H);
+      for(let i=0;i<45;i++){S.map[y*W+x].t='w';x=Math.max(0,Math.min(W-1,x+rnd(3)-1));y=Math.max(0,Math.min(H-1,y+rnd(3)-1));}}
+    S.map.forEach(t=>{if(t.t==='g'&&Math.random()<.12)t.t='f';});
+    const cnt={};let ok=true;
+    plan.forEach((k,i)=>{cnt[k]=cnt[k]||0;const r=placeEnt(k,cnt[k]);if(r)cnt[k]++;else if(i<10)ok=false;});
+    if(ok)break;
+  }
+  sel=null;routeA=null;fx=[];
+  log('Компания основана. Стартовый кредит £100 000. Удачи!');
+  ui();
+}
+
+// ===================== ЛОГИКА ОБЪЕКТОВ =====================
+function entProd(e){return e.k==='town'?{pass:Math.round(e.pop/5)}:(e.prod||{});}
+function entOut(e){const o=Object.keys(entProd(e));const c=KIND[e.k].conv;if(c)for(const k in c)o.push(c[k]);return o;}
+function nearEnts(x,y){
+  const r=[];
+  S.ents.forEach((e,i)=>{if(e.tiles.some(p=>Math.max(Math.abs(p[0]-x),Math.abs(p[1]-y))<=2))r.push(i);});
+  return r;
+}
+function relink(){S.sts.forEach(s=>s.ents=nearEnts(s.x,s.y));}
+function stAccepts(s,c){return s.ents.some(i=>KIND[S.ents[i].k].acc.includes(c));}
+function stProvides(s){const r=[];s.ents.forEach(i=>entOut(S.ents[i]).forEach(c=>{if(!r.includes(c))r.push(c);}));return r;}
+function cargosBetween(a,b,pass){return stProvides(a).filter(c=>(c==='pass')===!!pass&&stAccepts(b,c));}
+function vehValue(v){return Math.round(MODELS[v.m].cost*0.8*Math.max(.15,1-v.age/12));}
+function companyValue(){
+  let v=S.money-S.loan;S.vehs.forEach(x=>v+=vehValue(x));
+  v+=S.map.filter(t=>t.road).length*150+S.sts.length*750;return v;
+}
+function spend(n){
+  if(S.money<n){log('<span class="neg">Недостаточно средств (нужно '+fmt(n)+'). Возьмите кредит.</span>');return false;}
+  S.money-=n;S.fin.exp+=n;return true;
+}
+
+function findPath(ax,ay,bx,by){
+  const prev=new Int32Array(W*H).fill(-1),start=ay*W+ax,goal=by*W+bx,q=[start];prev[start]=start;
+  for(let h=0;h<q.length;h++){
+    const c=q[h];if(c===goal)break;const x=c%W,y=(c-x)/W;
+    for(const d of D4){const nx=x+d[0],ny=y+d[1];if(nx<0||ny<0||nx>=W||ny>=H)continue;
+      const n=ny*W+nx;if(prev[n]!==-1||!S.map[n].road)continue;prev[n]=c;q.push(n);}
+  }
+  if(prev[goal]===-1)return null;
+  const p=[];let c=goal;while(true){p.push(c);if(prev[c]===c)break;c=prev[c];}
+  return p.reverse();
+}
+
+// ===================== СИМУЛЯЦИЯ =====================
+function dayProduce(){
+  S.ents.forEach((e,i)=>{
+    const sts=S.sts.filter(s=>s.ents.includes(i));
+    const p=entProd(e);
+    for(const c in p)e.frac[c]=(e.frac[c]||0)+p[c]/30;
+    for(const c in e.pend){const m=Math.min(e.pend[c],6);if(m>0){e.pend[c]-=m;e.frac[c]=(e.frac[c]||0)+m;}}
+    for(const c in e.frac){
+      const n=Math.floor(e.frac[c]);if(n<1)continue;e.frac[c]-=n;
+      if(!sts.length)continue;
+      for(let k=0;k<n;k++){const s=sts[(k+S.day)%sts.length];s.cargo[c]=Math.min(400,(s.cargo[c]||0)+1);}
+    }
+  });
+}
+function arrive(v){
+  const here=getSt(v.to);v.at=v.to;v.state='load';v.wait=0;v.pos=0;v.path=null;
+  if(v.load){
+    const c=v.load.c,amt=v.load.amt,days=v.load.days;
+    if(amt>0&&stAccepts(here,c)){
+      const a=getSt(v.a),b=getSt(v.b),dist=Math.abs(a.x-b.x)+Math.abs(a.y-b.y);
+      const tf=Math.max(.4,1-Math.max(0,days-20)/120);
+      const inc=Math.round(amt*CARGO[c].rate*dist*tf*.9);
+      S.money+=inc;S.fin.inc+=inc;v.profit+=inc;
+      const ei=here.ents.find(i=>KIND[S.ents[i].k].acc.includes(c)),e=S.ents[ei],conv=KIND[e.k].conv;
+      if(conv&&conv[c])e.pend[conv[c]]=(e.pend[conv[c]]||0)+amt;else e.deliv=(e.deliv||0)+amt;
+      fx.push({x:here.x*T+T/2,y:here.y*T,life:70,txt:'+'+fmt(inc)});
+    }
+    v.load=null;
+  }
+}
+function vehTick(v,dt){
+  const m=MODELS[v.m];
+  if(v.load)v.load.days+=dt;
+  if(v.state==='load'){
+    const here=getSt(v.at),other=getSt(v.at===v.a?v.b:v.a);
+    v.wait+=dt;
+    let c=v.load?v.load.c:null;
+    if(!c){let best=0;for(const k in here.cargo){
+      if(here.cargo[k]>=1&&(k==='pass')===!!m.pass&&stAccepts(other,k)&&here.cargo[k]>best){best=here.cargo[k];c=k;}}}
+    if(c){
+      const have=v.load?v.load.amt:0,take=Math.min(m.cap-have,Math.floor(here.cargo[c]||0));
+      if(take>0){here.cargo[c]-=take;if(!v.load)v.load={c:c,amt:0,days:0};v.load.amt+=take;}
+    }
+    const full=v.load&&v.load.amt>=m.cap;
+    if(full||v.wait>=(c?8:2)){
+      const p=findPath(here.x,here.y,other.x,other.y);
+      if(p&&p.length>1){v.path=p;v.pos=0;v.to=other.id;v.state='move';v.nopath=0;if(v.load)v.load.days=0;}
+      else{if(!v.nopath)log('<span class="neg">Машина №'+v.id+': нет дороги между станциями!</span>');v.nopath=1;v.wait=0;}
+    }
+  }else{
+    const last=v.path.length-1,np=v.pos+m.sp*dt,ni=Math.min(last,Math.ceil(np));
+    if(!S.map[v.path[ni]].road){
+      const ci=v.path[Math.floor(v.pos)],t=getSt(v.to);
+      const p=findPath(ci%W,Math.floor(ci/W),t.x,t.y);
+      if(p&&p.length>1){v.path=p;v.pos=0;v.nopath=0;}else{v.pos=Math.floor(v.pos);v.nopath=1;}
+      return;
+    }
+    v.pos=np;
+    if(np>=last)arrive(v);
+  }
+}
+function growTown(e,i){
+  const cand=[];
+  e.tiles.forEach(p=>D4.forEach(d=>{const x=p[0]+d[0],y=p[1]+d[1],t=tile(x,y);
+    if(t&&t.e===-1&&!t.road&&!t.st&&t.t!=='w')cand.push([x,y]);}));
+  if(!cand.length)return;
+  const p=cand[rnd(cand.length)],t=tile(p[0],p[1]);t.e=i;t.t='g';e.tiles.push(p);relink();
+  log('Город '+e.name+' растёт: построен новый квартал.');
+}
+function monthEnd(){
+  let run=0;S.vehs.forEach(v=>{const r=MODELS[v.m].run;run+=r;v.profit-=r;});
+  const roads=S.map.filter(t=>t.road).length;
+  const tot=run+roads*3+S.sts.length*40+Math.round(S.loan*.04/12);
+  S.money-=tot;S.fin.exp+=tot;
+  S.ents.forEach((e,i)=>{if(e.k!=='town')return;
+    const g=Math.min(60,Math.round((e.deliv||0)*.25));e.deliv=0;
+    if(g){e.pop+=g;if(e.pop>e.tiles.length*110)growTown(e,i);}});
+  if(S.money<0){
+    S.neg++;
+    if(S.neg>=6){S.over=true;log('<b class="neg">БАНКРОТСТВО!</b>');
+      showDlg('<h2>Банкротство</h2><p>Счёт компании был отрицательным 6 месяцев подряд. Кредиторы забрали имущество.</p><button onclick="closeDlg();newGame()">Начать заново</button>');}
+    else log('<span class="neg">Внимание: отрицательный баланс ('+S.neg+' из 6 мес. до банкротства)!</span>');
+  }else S.neg=0;
+  if(!S.won&&companyValue()>=1000000){S.won=true;
+    showDlg('<h2>🏆 Победа!</h2><p>Стоимость компании превысила £1 000 000 к '+year()+' году. Вы — транспортный магнат! Игру можно продолжить.</p><button onclick="closeDlg()">Продолжить</button>');}
+}
+function yearEnd(){
+  S.vehs.forEach(v=>{v.last=v.profit;v.profit=0;v.age++;});
+  S.fin.pinc=S.fin.inc;S.fin.pexp=S.fin.exp;S.fin.inc=0;S.fin.exp=0;
+  log('Итоги года: доход '+fmt(S.fin.pinc)+', расход '+fmt(S.fin.pexp)+', стоимость компании '+fmt(companyValue())+'.');
+  S.ents.forEach(e=>{if(!e.prod)return;for(const c in e.prod){
+    const old=e.prod[c],nw=Math.max(30,Math.min(220,Math.round(old*(0.88+Math.random()*0.3))));e.prod[c]=nw;
+    if(nw>old*1.1)log(e.name+': производство выросло до '+nw+' в месяц.');
+    if(nw<old*0.92)log(e.name+': производство упало до '+nw+' в месяц.');}});
+  MODELS.forEach(m=>{if(m.year===year())log('<b class="pos">Новая модель в продаже: '+m.n+'!</b>');});
+  S.vehs.forEach(v=>{if(v.age===10)log('Машина №'+v.id+' устарела — её стоит заменить.');});
+}
+function tick(){
+  S.tk++;
+  for(let i=0;i<S.vehs.length;i++)vehTick(S.vehs[i],.1);
+  if(S.tk%10===0){S.day++;dayProduce();if(S.day%30===0)monthEnd();if(S.day%360===0)yearEnd();}
+}
+
+// ===================== ДЕЙСТВИЯ ИГРОКА =====================
+function buildRoad(x,y){
+  const t=tile(x,y);if(!t||t.road||t.e!==-1)return;
+  const c=(t.t==='w'?COST.bridge:COST.road)+(t.t==='f'?COST.tree:0);
+  if(!spend(c))return;t.road=1;if(t.t==='f')t.t='g';
+}
+function buildStation(x,y){
+  const t=tile(x,y);if(!t||t.e!==-1||t.st)return;
+  if(t.t==='w'){log('Станцию нельзя строить на воде.');return;}
+  if(!spend(COST.station))return;
+  const ents=nearEnts(x,y),id=S.nid++;
+  const nm=(ents.length?S.ents[ents[0]].name:'Полустанок')+' — ст.'+id;
+  S.sts.push({id:id,x:x,y:y,name:nm,cargo:{},ents:ents});
+  t.st=id;t.road=1;if(t.t==='f')t.t='g';
+  log('Построена станция «'+nm+'»'+(ents.length?'':' (рядом нет объектов!)')+'.');
+  sel={type:'st',id:id};
+}
+function bulldoze(x,y){
+  const t=tile(x,y);if(!t)return;
+  if(t.st){
+    if(S.vehs.some(v=>v.a===t.st||v.b===t.st)){log('Сначала продайте транспорт, приписанный к станции.');return;}
+    if(!spend(COST.bulldoze))return;
+    S.sts=S.sts.filter(s=>s.id!==t.st);if(sel&&sel.type==='st'&&sel.id===t.st)sel=null;t.st=0;
+  }else if(t.road){if(spend(COST.bulldoze))t.road=0;}
+  else if(t.t==='f'){if(spend(COST.bulldoze))t.t='g';}
+}
+function buyDlg(a,b){
+  const A=getSt(a),B=getSt(b),nm=c=>CARGO[c].n;
+  let h='<h2>Новый маршрут</h2><p><b>'+A.name+'</b> ⇄ <b>'+B.name+'</b></p>';
+  if(!findPath(A.x,A.y,B.x,B.y))h+='<p class="neg">⚠ Станции пока не соединены дорогой!</p>';
+  MODELS.forEach((m,i)=>{
+    if(m.year>year())return;
+    const c1=cargosBetween(A,B,m.pass),c2=cargosBetween(B,A,m.pass),ok=c1.length||c2.length;
+    h+='<div class="mod"><b>'+m.n+'</b> — '+fmt(m.cost)+'<br><small>вместимость '+m.cap+', скорость '+m.sp+
+      ' кл/день, содержание '+fmt(m.run)+'/мес</small><br>Туда: '+(c1.map(nm).join(', ')||'—')+'; обратно: '+(c2.map(nm).join(', ')||'—')+
+      '<br><button '+(ok?'':'disabled')+' onclick="buyVeh('+i+','+a+','+b+',1)">Купить 1</button> '+
+      '<button '+(ok?'':'disabled')+' onclick="buyVeh('+i+','+a+','+b+',3)">Купить 3</button></div>';
+  });
+  h+='<button onclick="closeDlg()">Закрыть</button>';
+  showDlg(h);
+}
+function buyVeh(mi,a,b,n){
+  for(let k=0;k<n;k++){
+    if(!spend(MODELS[mi].cost))break;
+    const v={id:S.nid++,m:mi,a:a,b:b,at:a,to:b,state:'load',wait:-k*3,pos:0,path:null,load:null,profit:0,last:0,age:0,nopath:0};
+    S.vehs.push(v);sel={type:'v',id:v.id};
+    log('Куплен '+MODELS[mi].n+' №'+v.id+'.');
+  }
+  closeDlg();ui();
+}
+function sellVeh(id){
+  const v=getVeh(id);if(!v)return;const val=vehValue(v);
+  S.money+=val;S.fin.inc+=val;S.vehs=S.vehs.filter(x=>x!==v);sel=null;
+  log('Машина №'+id+' продана за '+fmt(val)+'.');
+}
+function changeLoan(d){
+  if(d>0){if(S.loan+d>MAX_LOAN){log('Лимит кредита — '+fmt(MAX_LOAN)+'.');return;}S.loan+=d;S.money+=d;}
+  else{if(S.loan<=0)return;if(S.money<-d){log('Недостаточно денег для погашения.');return;}S.loan+=d;S.money+=d;}
+}
+
+// ===================== ИНТЕРФЕЙС =====================
+function showDlg(h){$('dlgBox').innerHTML=h;$('dlg').classList.remove('hidden');}
+function closeDlg(){$('dlg').classList.add('hidden');}
+function confirmNew(){showDlg('<h2>Новая игра</h2><p>Начать заново? Текущий прогресс будет потерян.</p><button onclick="closeDlg();newGame()">Да</button> <button onclick="closeDlg()">Отмена</button>');}
+function showHelp(){
+  showDlg('<h2>Как играть</h2>'+
+  '<p><b>Цель:</b> довести стоимость компании до £1 000 000 и не обанкротиться.</p>'+
+  '<p><b>1.</b> Найдите пару «поставщик → потребитель»: шахта → электростанция, лесхоз → лесопилка → город (товары), ферма → пищевая фабрика → город (продукты), город ⇄ город (пассажиры).</p>'+
+  '<p><b>2.</b> Постройте по <b>станции</b> рядом с каждым объектом (в радиусе 2 клеток) и соедините их <b>дорогой</b>.</p>'+
+  '<p><b>3.</b> Инструментом <b>«Маршрут»</b> щёлкните по двум станциям и купите транспорт. Автобусы возят пассажиров, грузовики — грузы.</p>'+
+  '<p><b>4.</b> Доход = количество × ставка груза × расстояние × бонус за скорость. Каждый месяц списываются содержание машин, дорог, станций и проценты по кредиту (4% в год).</p>'+
+  '<p><b>5.</b> Переработанные товары и продукты дороже сырья, а их доставка в города ускоряет рост городов (больше пассажиров).</p>'+
+  '<p><small>Клавиши: 1–5 — инструменты, пробел — пауза. Баланс ниже нуля 6 месяцев подряд — банкротство.</small></p>'+
+  '<button onclick="closeDlg()">Понятно</button>');
+}
+function saveGame(){try{localStorage.setItem('miniTTD',JSON.stringify(S));log('Игра сохранена.');}catch(e){log('Не удалось сохранить: '+e.message);}}
+function loadGame(){
+  const d=localStorage.getItem('miniTTD');if(!d){log('Сохранение не найдено.');return;}
+  S=JSON.parse(d);sel=null;routeA=null;fx=[];log('Игра загружена.');ui();
+}
+function setTool(t){tool=t;routeA=null;renderTools();}
+function renderTools(){
+  $('tools').innerHTML=TOOLS.map((t,i)=>'<button class="'+(tool===t[0]?'on':'')+'" onclick="setTool(\''+t[0]+'\')">'+t[1]+'<br><small>['+(i+1)+']</small></button>').join('');
+  updateHint();
+}
+function updateHint(){
+  let h=TOOLS.find(t=>t[0]===tool)[2];
+  if(tool==='route'&&routeA)h='Первая станция: «'+getSt(routeA).name+'». Теперь щёлкните по второй станции.';
+  if(hover&&S){const t=tile(hover.x,hover.y);if(t){
+    if(t.st)h+=' | '+getSt(t.st).name;else if(t.e!==-1)h+=' | '+S.ents[t.e].name;}}
+  $('hint').textContent=h;
+}
+function selInfo(){
+  if(!sel)return '<small>Ничего не выбрано. Используйте инструмент «Осмотр».</small>';
+  const nm=c=>CARGO[c].n;
+  if(sel.type==='ent'){
+    const e=S.ents[sel.i],k=KIND[e.k],p=entProd(e);
+    let h='<b>'+k.ic+' '+e.name+'</b><br>'+k.n+(e.k==='town'?', население '+e.pop:'')+'<br>';
+    const pk=Object.keys(p);
+    if(pk.length)h+='Производит в месяц: '+pk.map(c=>nm(c)+' '+p[c]).join(', ')+'<br>';
+    if(k.acc.length)h+='Принимает: '+k.acc.map(nm).join(', ')+'<br>';
+    if(k.conv)h+='Перерабатывает: '+Object.keys(k.conv).map(c=>nm(c)+' → '+nm(k.conv[c])).join(', ')+'<br>';
+    const sts=S.sts.filter(s=>s.ents.includes(sel.i));
+    h+='Станции рядом: '+(sts.length?sts.map(s=>s.name).join('; '):'<span class="neg">нет</span>');
+    return h;
+  }
+  if(sel.type==='st'){
+    const s=getSt(sel.id);if(!s)return '';
+    const cg=Object.keys(s.cargo).filter(c=>s.cargo[c]>=1),pr=stProvides(s),ac=Object.keys(CARGO).filter(c=>stAccepts(s,c));
+    return '<b>🚏 '+s.name+'</b><br>Ожидает: '+(cg.length?cg.map(c=>nm(c)+' '+Math.floor(s.cargo[c])).join(', '):'пусто')+
+      '<br>Отправляет: '+(pr.map(nm).join(', ')||'—')+'<br>Принимает: '+(ac.map(nm).join(', ')||'—')+
+      '<br>Приписано машин: '+S.vehs.filter(v=>v.a===s.id||v.b===s.id).length;
+  }
+  const v=getVeh(sel.id);if(!v)return '';
+  const m=MODELS[v.m];
+  return '<b>'+m.n+' №'+v.id+'</b><br>'+getSt(v.a).name+' ⇄ '+getSt(v.b).name+
+    '<br>Состояние: '+(v.nopath?'<span class="neg">нет дороги!</span>':v.state==='load'?'погрузка на «'+getSt(v.at).name+'»':'в пути к «'+getSt(v.to).name+'»')+
+    '<br>Груз: '+(v.load?nm(v.load.c)+' '+v.load.amt+'/'+m.cap:'пусто')+
+    '<br>Прибыль: этот год <span class="'+(v.profit<0?'neg':'pos')+'">'+fmt(v.profit)+'</span>, прошлый <span class="'+(v.last<0?'neg':'pos')+'">'+fmt(v.last)+'</span>'+
+    '<br>Возраст: '+v.age+' г., цена продажи '+fmt(vehValue(v))+
+    '<br><button data-a="clone" data-id="'+v.id+'">Купить копию ('+fmt(m.cost)+')</button> <button data-a="sell" data-id="'+v.id+'">Продать</button>';
+}
+function renderSide(){
+  let h='<h3>Выбранный объект</h3>'+selInfo();
+  h+='<h3>Финансы</h3>Доход за год: <span class="pos">'+fmt(S.fin.inc)+'</span> <small>(прошлый: '+fmt(S.fin.pinc)+')</small><br>'+
+     'Расход за год: <span class="neg">'+fmt(S.fin.exp)+'</span> <small>(прошлый: '+fmt(S.fin.pexp)+')</small><br>'+
+     'Кредит: '+fmt(S.loan)+' / '+fmt(MAX_LOAN)+' <button data-a="loan" data-d="10000">+10 тыс.</button> <button data-a="loan" data-d="-10000">−10 тыс.</button>';
+  h+='<h3>Транспорт ('+S.vehs.length+')</h3>';
+  if(!S.vehs.length)h+='<small>Пока нет машин. Постройте две станции и используйте «Маршрут».</small>';
+  S.vehs.forEach(v=>{
+    const m=MODELS[v.m],on=sel&&sel.type==='v'&&sel.id===v.id;
+    h+='<div class="v'+(on?' sel':'')+'" style="border-left-color:'+m.col+'" data-a="selv" data-id="'+v.id+'">№'+v.id+' '+m.n+(v.nopath?' <span class="neg">⚠</span>':'')+
+      '<br><small>'+getSt(v.a).name+' ⇄ '+getSt(v.b).name+'</small><br>Прибыль: <span class="'+(v.profit<0?'neg':'pos')+'">'+fmt(v.profit)+'</span></div>';
+  });
+  $('side').innerHTML=h;
+}
+function renderTop(){
+  $('sMoney').innerHTML='💰 <span class="'+(S.money<0?'neg':'pos')+'">'+fmt(S.money)+'</span>';
+  $('sLoan').textContent='Кредит: '+fmt(S.loan);
+  $('sVal').textContent='Стоимость компании: '+fmt(companyValue());
+  $('sDate').textContent='📅 '+dateStr();
+  document.querySelectorAll('#speeds button').forEach(b=>b.classList.toggle('on',+b.dataset.s===speed));
+}
+function ui(){if(!S)return;renderTop();renderSide();}
+
+$('side').addEventListener('pointerdown',e=>{
+  const b=e.target.closest('[data-a]');if(!b)return;
+  const a=b.dataset.a,id=+b.dataset.id;
+  if(a==='selv')sel={type:'v',id:id};
+  else if(a==='sell')sellVeh(id);
+  else if(a==='clone'){const v=getVeh(id);if(v)buyVeh(v.m,v.a,v.b,1);}
+  else if(a==='loan')changeLoan(+b.dataset.d);
+  ui();
+});
+$('speeds').addEventListener('click',e=>{if(e.target.dataset.s!==undefined){speed=+e.target.dataset.s;renderTop();}});
+document.addEventListener('keydown',e=>{
+  if(e.code==='Space'){e.preventDefault();speed=speed?0:1;renderTop();}
+  const n=+e.key;if(n>=1&&n<=5)setTool(TOOLS[n-1][0]);
+});
+
+function evTile(e){
+  const r=cv.getBoundingClientRect();
+  const px=(e.clientX-r.left)*cv.width/r.width,py=(e.clientY-r.top)*cv.height/r.height;
+  return {x:Math.floor(px/T),y:Math.floor(py/T),px:px,py:py};
+}
+function vehXY(v){
+  if(v.state==='load'||!v.path){const s=getSt(v.at);return [s.x*T+T/2,s.y*T+T/2];}
+  const i=Math.floor(v.pos),f=v.pos-i,a=v.path[i],b=v.path[Math.min(v.path.length-1,i+1)];
+  const ax=a%W,ay=Math.floor(a/W),bx=b%W,by=Math.floor(b/W);
+  return [(ax+(bx-ax)*f)*T+T/2,(ay+(by-ay)*f)*T+T/2];
+}
+function act(p,drag){
+  const t=tile(p.x,p.y);if(!t||S.over)return;
+  if(tool==='road')buildRoad(p.x,p.y);
+  else if(tool==='bulldoze')bulldoze(p.x,p.y);
+  else if(drag)return;
+  else if(tool==='station')buildStation(p.x,p.y);
+  else if(tool==='route'){
+    if(!t.st){log('Щёлкните по станции.');return;}
+    if(!routeA)routeA=t.st;else if(routeA!==t.st){const a=routeA;routeA=null;buyDlg(a,t.st);}
+  }else{
+    const v=S.vehs.find(v=>{const q=vehXY(v);return Math.abs(q[0]-p.px)<9&&Math.abs(q[1]-p.py)<9&&v.state==='move';});
+    if(v)sel={type:'v',id:v.id};else if(t.st)sel={type:'st',id:t.st};else if(t.e!==-1)sel={type:'ent',i:t.e};else sel=null;
+  }
+  ui();updateHint();
+}
+cv.addEventListener('mousedown',e=>{if(e.button!==0)return;mouseDown=true;act(evTile(e),false);});
+window.addEventListener('mouseup',()=>mouseDown=false);
+cv.addEventListener('mousemove',e=>{
+  const p=evTile(e),ch=!hover||hover.x!==p.x||hover.y!==p.y;hover=p;
+  if(ch){if(mouseDown)act(p,true);updateHint();}
+});
+cv.addEventListener('mouseleave',()=>{hover=null;});
+
+// ===================== ОТРИСОВКА =====================
+function draw(){
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const t=S.map[y*W+x],px=x*T,py=y*T;
+    if(t.t==='w'){ctx.fillStyle=(x+y)%2?'#2f6fb5':'#3275bd';ctx.fillRect(px,py,T,T);}
+    else{ctx.fillStyle=(x+y)%2?'#4a8f3a':'#4f963f';ctx.fillRect(px,py,T,T);}
+    if(t.t==='f'){ctx.fillStyle='#1d5a25';ctx.beginPath();ctx.moveTo(px+12,py+3);ctx.lineTo(px+20,py+19);ctx.lineTo(px+4,py+19);ctx.fill();
+      ctx.fillStyle='#5a3a1a';ctx.fillRect(px+11,py+19,2,3);}
+    if(t.road){
+      if(t.t==='w'){ctx.fillStyle='#7a5a3a';ctx.fillRect(px+2,py+2,T-4,T-4);}
+      ctx.fillStyle='#6e6e6e';ctx.fillRect(px+6,py+6,12,12);
+      for(const d of D4){const n=tile(x+d[0],y+d[1]);if(n&&n.road){
+        if(d[0]===1)ctx.fillRect(px+18,py+6,6,12);else if(d[0]===-1)ctx.fillRect(px,py+6,6,12);
+        else if(d[1]===1)ctx.fillRect(px+6,py+18,12,6);else ctx.fillRect(px+6,py,12,6);}}
+    }
+    if(t.e!==-1){
+      const e=S.ents[t.e];
+      if(e.k==='town'){ctx.fillStyle='#e8d8b0';ctx.fillRect(px+4,py+10,16,11);
+        ctx.fillStyle='#b5452c';ctx.beginPath();ctx.moveTo(px+2,py+11);ctx.lineTo(px+12,py+3);ctx.lineTo(px+22,py+11);ctx.fill();
+        ctx.fillStyle='#456';ctx.fillRect(px+10,py+14,4,7);}
+      else{ctx.fillStyle=KIND[e.k].col;ctx.fillRect(px,py,T,T);ctx.strokeStyle='rgba(0,0,0,.35)';ctx.strokeRect(px+.5,py+.5,T-1,T-1);}
+    }
+    if(t.st){ctx.fillStyle='#2d6cdf';ctx.fillRect(px+3,py+3,T-6,T-6);ctx.strokeStyle='#fff';ctx.lineWidth=1.5;ctx.strokeRect(px+3,py+3,T-6,T-6);
+      ctx.fillStyle='#fff';ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('С',px+12,py+13);}
+  }
+  // значки и подписи
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  S.ents.forEach((e,i)=>{
+    const cx=e.k==='town'?(e.x+.5)*T:(e.x+1)*T,cy=e.k==='town'?(e.y+.5)*T:(e.y+1)*T;
+    if(e.k!=='town'){ctx.font='24px serif';ctx.fillText(KIND[e.k].ic,cx,cy+1);}
+    ctx.font='bold 11px Verdana';const ly=(e.k==='town'?e.y-1:e.y)*T-7;
+    const label=e.name+(e.k==='town'?' ('+e.pop+')':'');
+    ctx.lineWidth=3;ctx.strokeStyle='rgba(0,0,0,.8)';ctx.strokeText(label,cx,ly);
+    ctx.fillStyle=(sel&&sel.type==='ent'&&sel.i===i)?'#ffd866':'#fff';ctx.fillText(label,cx,ly);
+  });
+  // путь выбранной машины
+  if(sel&&sel.type==='v'){const v=getVeh(sel.id);if(v&&v.path){ctx.strokeStyle='rgba(255,216,102,.8)';ctx.lineWidth=3;ctx.beginPath();
+    v.path.forEach((c,k)=>{const x=(c%W)*T+T/2,y=Math.floor(c/W)*T+T/2;k?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.stroke();}}
+  if(sel&&sel.type==='st'){const s=getSt(sel.id);if(s){ctx.strokeStyle='#ffd866';ctx.lineWidth=2;ctx.strokeRect((s.x-2)*T,(s.y-2)*T,5*T,5*T);}}
+  // машины
+  S.vehs.forEach(v=>{
+    const p=vehXY(v),m=MODELS[v.m],on=sel&&sel.type==='v'&&sel.id===v.id;
+    ctx.fillStyle=m.col;ctx.fillRect(p[0]-5,p[1]-5,10,10);
+    ctx.strokeStyle=on?'#fff':'#000';ctx.lineWidth=on?2:1;ctx.strokeRect(p[0]-5,p[1]-5,10,10);
+    if(v.load&&v.load.amt>0){ctx.fillStyle='#222';ctx.fillRect(p[0]-3,p[1]-3,6*v.load.amt/m.cap,6);}
+    if(v.nopath){ctx.fillStyle='#f33';ctx.font='bold 12px Arial';ctx.fillText('!',p[0],p[1]-11);}
+  });
+  // курсор
+  if(hover&&tile(hover.x,hover.y)){
+    ctx.strokeStyle='#fff';ctx.lineWidth=1.5;ctx.strokeRect(hover.x*T+1,hover.y*T+1,T-2,T-2);
+    if(tool==='station'){ctx.strokeStyle='#ffd866';ctx.lineWidth=2;ctx.strokeRect((hover.x-2)*T,(hover.y-2)*T,5*T,5*T);}
+  }
+  if(routeA){const s=getSt(routeA);if(s){ctx.strokeStyle='#ff0';ctx.lineWidth=3;ctx.strokeRect(s.x*T,s.y*T,T,T);}}
+  // всплывающие доходы
+  ctx.font='bold 12px Verdana';
+  fx=fx.filter(f=>f.life>0);
+  fx.forEach(f=>{f.life--;f.y-=.4;ctx.lineWidth=3;ctx.strokeStyle='#000';ctx.strokeText(f.txt,f.x,f.y);ctx.fillStyle='#8f8';ctx.fillText(f.txt,f.x,f.y);});
+  if(speed===0){ctx.fillStyle='rgba(0,0,0,.45)';ctx.fillRect(cv.width/2-60,6,120,24);ctx.fillStyle='#fff';ctx.font='bold 14px Verdana';ctx.fillText('ПАУЗА',cv.width/2,19);}
+}
+
+// ===================== ГЛАВНЫЙ ЦИКЛ =====================
+let lastT=performance.now(),acc=0;
+function frame(now){
+  const dt=Math.min(200,now-lastT);lastT=now;
+  if(speed>0&&!S.over&&$('dlg').classList.contains('hidden')){
+    acc+=dt*speed/DAY_MS;
+    while(acc>=.1){acc-=.1;tick();}
+  }
+  draw();
+  requestAnimationFrame(frame);
+}
+newGame();renderTools();showHelp();
+setInterval(ui,400);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
