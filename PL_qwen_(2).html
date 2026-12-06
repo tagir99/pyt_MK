@@ -1,0 +1,972 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+	<meta charset="UTF-8">
+	<title>Plague Lite — Fixed</title>
+	<style>
+		* {
+			box-sizing: border-box;
+			margin: 0;
+			padding: 0;
+		}
+
+		body {
+			font-family: 'Segoe UI', sans-serif;
+			background: radial-gradient(circle at center, #1a0505 0%, #000 100%);
+			color: #eee;
+			min-height: 100vh;
+			padding: 15px;
+		}
+
+		h1 {
+			text-align: center;
+			color: #d33;
+			text-shadow: 0 0 10px #900;
+			margin-bottom: 10px;
+			letter-spacing: 3px;
+		}
+
+		.layout {
+			display: grid;
+			grid-template-columns: 1fr 360px;
+			gap: 15px;
+			max-width: 1400px;
+			margin: 0 auto;
+		}
+
+		.panel {
+			background: rgba(30, 5, 5, 0.7);
+			border: 1px solid #500;
+			border-radius: 8px;
+			padding: 12px;
+		}
+
+		.stats {
+			display: grid;
+			grid-template-columns: repeat(4, 1fr);
+			gap: 8px;
+			margin-bottom: 12px;
+		}
+
+		.stat {
+			background: #1a0505;
+			border: 1px solid #400;
+			padding: 8px;
+			border-radius: 5px;
+			text-align: center;
+		}
+
+		.stat .label {
+			font-size: 11px;
+			color: #a88;
+			text-transform: uppercase;
+		}
+
+		.stat .value {
+			font-size: 18px;
+			font-weight: bold;
+			color: #f55;
+			margin-top: 3px;
+		}
+
+		.stat.dna .value {
+			color: #5cf;
+		}
+
+		.stat.cure .value {
+			color: #fd5;
+		}
+
+		.controls {
+			display: flex;
+			gap: 8px;
+			margin-bottom: 12px;
+			justify-content: center;
+		}
+
+		button {
+			background: linear-gradient(180deg, #600, #300);
+			color: #fff;
+			border: 1px solid #900;
+			padding: 8px 16px;
+			border-radius: 4px;
+			cursor: pointer;
+			font-weight: bold;
+			transition: 0.2s;
+		}
+
+		button:hover:not(:disabled) {
+			background: linear-gradient(180deg, #900, #500);
+		}
+
+		button:disabled {
+			opacity: 0.4;
+			cursor: not-allowed;
+		}
+
+		.map-wrap {
+			background: #0a0000;
+			border: 1px solid #400;
+			border-radius: 6px;
+			padding: 6px;
+			margin-bottom: 12px;
+		}
+
+		svg.world {
+			width: 100%;
+			height: auto;
+			display: block;
+		}
+
+		.continent {
+			fill: #1a2a1a;
+			stroke: #2a4a2a;
+			stroke-width: 1;
+		}
+
+		.country-dot {
+			cursor: pointer;
+			transition: all 0.3s;
+		}
+
+		.country-dot:hover {
+			filter: brightness(1.5);
+		}
+
+		.country-label {
+			font-size: 11px;
+			fill: #ccc;
+			text-anchor: middle;
+			pointer-events: none;
+			font-weight: bold;
+		}
+
+		.country-pct {
+			font-size: 9px;
+			fill: #f88;
+			text-anchor: middle;
+			pointer-events: none;
+		}
+
+		@keyframes pulse {
+
+			0%,
+			100% {
+				opacity: 1;
+			}
+
+			50% {
+				opacity: 0.6;
+			}
+		}
+
+		.pulsing {
+			animation: pulse 1s infinite;
+		}
+
+		.country {
+			background: #1a0505;
+			border: 1px solid #400;
+			border-radius: 5px;
+			padding: 8px;
+			margin-bottom: 6px;
+		}
+
+		.country .head {
+			display: flex;
+			justify-content: space-between;
+			font-size: 13px;
+			margin-bottom: 4px;
+		}
+
+		.climate-tag {
+			font-size: 10px;
+			padding: 1px 5px;
+			border-radius: 3px;
+			background: #300;
+			color: #faa;
+			margin-left: 5px;
+		}
+
+		.bar {
+			height: 10px;
+			background: #200;
+			border-radius: 3px;
+			overflow: hidden;
+			position: relative;
+		}
+
+		.bar .fill {
+			height: 100%;
+			background: linear-gradient(90deg, #a00, #f33);
+			transition: width 0.3s;
+		}
+
+		.bar .dead {
+			position: absolute;
+			top: 0;
+			left: 0;
+			height: 100%;
+			background: rgba(0, 0, 0, 0.6);
+		}
+
+		.tabs {
+			display: flex;
+			gap: 3px;
+			margin-bottom: 10px;
+		}
+
+		.tab {
+			flex: 1;
+			background: #200;
+			border: 1px solid #400;
+			color: #a88;
+			padding: 6px;
+			font-size: 11px;
+			cursor: pointer;
+			border-radius: 4px 4px 0 0;
+			text-align: center;
+		}
+
+		.tab.active {
+			background: #500;
+			color: #fff;
+			border-color: #900;
+		}
+
+		.tab-content {
+			display: none;
+		}
+
+		.tab-content.active {
+			display: block;
+		}
+
+		.upgrade {
+			background: #1a0505;
+			border: 1px solid #400;
+			border-radius: 5px;
+			padding: 8px;
+			margin-bottom: 6px;
+		}
+
+		.upgrade.owned {
+			border-color: #0a0;
+			background: #0a1a0a;
+		}
+
+		.upgrade .name {
+			display: flex;
+			justify-content: space-between;
+			font-size: 13px;
+			margin-bottom: 4px;
+		}
+
+		.upgrade .desc {
+			font-size: 11px;
+			color: #a88;
+			margin-bottom: 6px;
+		}
+
+		.upgrade button {
+			width: 100%;
+			padding: 5px;
+			font-size: 12px;
+		}
+
+		.log {
+			height: 120px;
+			overflow-y: auto;
+			background: #0a0000;
+			border: 1px solid #400;
+			border-radius: 4px;
+			padding: 6px;
+			font-size: 11px;
+			font-family: monospace;
+			color: #c88;
+			margin-top: 10px;
+		}
+
+		.log div {
+			margin-bottom: 2px;
+		}
+
+		.type-select {
+			position: fixed;
+			inset: 0;
+			background: rgba(0, 0, 0, 0.95);
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			z-index: 200;
+			padding: 20px;
+		}
+
+		.type-select.hidden {
+			display: none;
+		}
+
+		.type-box {
+			max-width: 900px;
+			width: 100%;
+			text-align: center;
+		}
+
+		.type-box h2 {
+			color: #f55;
+			font-size: 28px;
+			margin-bottom: 8px;
+			letter-spacing: 3px;
+		}
+
+		.type-box p {
+			color: #a88;
+			margin-bottom: 25px;
+		}
+
+		.types {
+			display: grid;
+			grid-template-columns: repeat(3, 1fr);
+			gap: 15px;
+		}
+
+		.type-card {
+			background: #1a0505;
+			border: 2px solid #500;
+			border-radius: 10px;
+			padding: 20px;
+			cursor: pointer;
+			transition: 0.2s;
+			text-align: left;
+		}
+
+		.type-card:hover {
+			border-color: #f55;
+			transform: translateY(-3px);
+			box-shadow: 0 5px 20px rgba(255, 50, 50, 0.3);
+		}
+
+		.type-card .icon {
+			font-size: 48px;
+			text-align: center;
+			margin-bottom: 10px;
+		}
+
+		.type-card h3 {
+			color: #f88;
+			font-size: 20px;
+			margin-bottom: 8px;
+			text-align: center;
+		}
+
+		.type-card .desc {
+			color: #ccc;
+			font-size: 13px;
+			margin-bottom: 12px;
+			min-height: 60px;
+		}
+
+		.type-card .mods {
+			font-size: 12px;
+			color: #a88;
+			border-top: 1px solid #400;
+			padding-top: 10px;
+		}
+
+		.type-card .mods div {
+			margin-bottom: 3px;
+		}
+
+		.plus {
+			color: #5f5;
+		}
+
+		.minus {
+			color: #f55;
+		}
+
+		.overlay {
+			position: fixed;
+			inset: 0;
+			background: rgba(0, 0, 0, 0.85);
+			display: none;
+			align-items: center;
+			justify-content: center;
+			z-index: 100;
+		}
+
+		.overlay.show {
+			display: flex;
+		}
+
+		.overlay .box {
+			background: #1a0505;
+			border: 2px solid #900;
+			border-radius: 10px;
+			padding: 30px;
+			text-align: center;
+			max-width: 400px;
+		}
+
+		.overlay h2 {
+			color: #f55;
+			margin-bottom: 15px;
+		}
+
+		.overlay p {
+			margin-bottom: 20px;
+			color: #ccc;
+		}
+	</style>
+</head>
+
+<body>
+
+	<div class="type-select" id="typeSelect">
+		<div class="type-box">
+			<h2>☣ ВЫБЕРИ ПАТОГЕН ☣</h2>
+			<p>Каждый тип имеет свои сильные и слабые стороны. Ошибись — и человечество победит.</p>
+			<div class="types">
+				<div class="type-card" onclick="selectType('bacteria')">
+					<div class="icon">🦠</div>
+					<h3>БАКТЕРИЯ</h3>
+					<div class="desc">Сбалансированный боец. Медленно, но верно. Пассивно генерирует ДНК — можно не торопиться.
+					</div>
+					<div class="mods">
+						<div class="plus">+ Пассивный доход ДНК</div>
+						<div class="plus">+ Все улучшения на 20% дешевле</div>
+						<div class="minus">− Лекарство разрабатывается на 30% быстрее</div>
+						<div class="minus">− Базовая заразность ниже</div>
+					</div>
+				</div>
+				<div class="type-card" onclick="selectType('virus')">
+					<div class="icon">⚛</div>
+					<h3>ВИРУС</h3>
+					<div class="desc">Молниеносное распространение, но хрупок: убьёшь носителей раньше времени — проиграешь.</div>
+					<div class="mods">
+						<div class="plus">+ ×1.6 к базовой заразности</div>
+						<div class="plus">+ Лёгкое международное распространение</div>
+						<div class="minus">− Летальность ×1.5 (опасно!)</div>
+						<div class="minus">− ДНК даётся реже</div>
+					</div>
+				</div>
+				<div class="type-card" onclick="selectType('fungus')">
+					<div class="icon">🍄</div>
+					<h3>ГРИБОК</h3>
+					<div class="desc">Медленный старт, но почти неуязвим для лекарств. Терпение — твоё главное оружие.</div>
+					<div class="mods">
+						<div class="plus">+ Лекарство замедлено на 40%</div>
+						<div class="plus">+ Климатические бонусы ×1.5</div>
+						<div class="minus">− Базовая заразность ×0.6</div>
+						<div class="minus">− Улучшения на 25% дороже</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<h1>☣ PLAGUE LITE ☣</h1>
+
+	<div class="layout">
+		<div>
+			<div class="panel">
+				<div class="stats">
+					<div class="stat dna">
+						<div class="label">ДНК</div>
+						<div class="value" id="dna">0</div>
+					</div>
+					<div class="stat">
+						<div class="label">Заражено</div>
+						<div class="value" id="infected">0</div>
+					</div>
+					<div class="stat">
+						<div class="label">Мертво</div>
+						<div class="value" id="dead">0</div>
+					</div>
+					<div class="stat cure">
+						<div class="label">Лекарство</div>
+						<div class="value" id="cure">0%</div>
+					</div>
+				</div>
+
+				<div class="controls">
+					<button id="startBtn" disabled>▶ Старт</button>
+					<button id="pauseBtn" disabled>⏸ Пауза</button>
+					<button id="resetBtn">↻ Сброс</button>
+				</div>
+
+				<div class="map-wrap">
+					<svg class="world" viewBox="0 0 700 350" xmlns="http://www.w3.org/2000/svg">
+						<path class="continent"
+							d="M 30,80 Q 60,60 120,70 L 180,90 Q 200,120 180,150 L 140,180 Q 90,190 60,170 L 30,140 Z" />
+						<path class="continent" d="M 150,180 Q 180,200 190,250 L 170,310 Q 140,320 120,290 L 110,230 Z" />
+						<path class="continent"
+							d="M 300,70 Q 380,50 480,70 L 560,100 Q 580,130 560,150 L 480,160 Q 380,150 320,140 L 290,110 Z" />
+						<path class="continent" d="M 320,150 Q 380,160 420,190 L 430,240 Q 400,260 360,250 L 320,210 Z" />
+						<path class="continent" d="M 480,160 Q 540,170 580,200 L 590,250 Q 560,270 520,260 L 480,220 Z" />
+						<path class="continent" d="M 560,260 Q 610,270 640,300 L 620,330 Q 580,330 560,310 Z" />
+						<g id="mapCountries"></g>
+					</svg>
+				</div>
+
+				<div id="countries"></div>
+			</div>
+		</div>
+
+		<div>
+			<div class="panel">
+				<h3 style="color:#f55; margin-bottom:10px; text-align:center;">
+					Эволюция: <span id="typeName" style="color:#fd5;">—</span>
+				</h3>
+
+				<div class="tabs">
+					<div class="tab active" data-tab="transmission">🦠 Пути</div>
+					<div class="tab" data-tab="symptoms">🤒 Симптомы</div>
+					<div class="tab" data-tab="abilities">⚡ Способности</div>
+				</div>
+
+				<div class="tab-content active" id="tab-transmission"></div>
+				<div class="tab-content" id="tab-symptoms"></div>
+				<div class="tab-content" id="tab-abilities"></div>
+
+				<div style="margin-top:15px;">
+					<div style="font-size:12px; color:#a88; margin-bottom:5px;">Журнал событий</div>
+					<div class="log" id="log"></div>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<div class="overlay" id="overlay">
+		<div class="box">
+			<h2 id="endTitle">—</h2>
+			<p id="endText">—</p>
+			<button onclick="location.reload()">Играть снова</button>
+		</div>
+	</div>
+
+	<script>
+		const COUNTRIES = [
+			{ name: "Россия", flag: "🇷🇺", pop: 144_000_000, climate: "cold", x: 420, y: 90, r: 22 },
+			{ name: "США", flag: "🇺🇸", pop: 330_000_000, climate: "temperate", x: 100, y: 120, r: 26 },
+			{ name: "Китай", flag: "🇨🇳", pop: 1_400_000_000, climate: "temperate", x: 520, y: 130, r: 30 },
+			{ name: "Индия", flag: "🇮🇳", pop: 1_400_000_000, climate: "hot", x: 470, y: 200, r: 30 },
+			{ name: "Бразилия", flag: "🇧🇷", pop: 215_000_000, climate: "hot", x: 160, y: 260, r: 24 },
+			{ name: "Германия", flag: "🇩🇪", pop: 83_000_000, climate: "cold", x: 340, y: 110, r: 18 },
+		]
+
+		const PATHOGEN_TYPES = {
+			bacteria: {
+				name: "Бактерия",
+				icon: "🦠",
+				startDna: 5,
+				costMult: 0.8,
+				infectMult: 0.85,
+				deathMult: 1.0,
+				cureMult: 1.3,
+				dnaIncomeMult: 1.5,
+				passiveDna: true,
+				climateBonusMult: 1.0,
+			},
+			virus: {
+				name: "Вирус",
+				icon: "⚛",
+				startDna: 3,
+				costMult: 1.0,
+				infectMult: 1.6,
+				deathMult: 1.5,
+				cureMult: 1.0,
+				dnaIncomeMult: 0.6,
+				passiveDna: false,
+				climateBonusMult: 1.0,
+				spreadBonus: 1.5,
+			},
+			fungus: {
+				name: "Грибок",
+				icon: "🍄",
+				startDna: 4,
+				costMult: 1.25,
+				infectMult: 0.6,
+				deathMult: 1.0,
+				cureMult: 0.6,
+				dnaIncomeMult: 0.9,
+				passiveDna: false,
+				climateBonusMult: 1.5,
+			},
+		}
+
+		const TRANSMISSIONS = [
+			{ id: "air1", name: "Передача воздухом I", desc: "+30% заразности", cost: 5, mult: 1.3 },
+			{ id: "air2", name: "Передача воздухом II", desc: "+60% заразности", cost: 10, mult: 1.6, req: "air1" },
+			{ id: "water1", name: "Передача водой I", desc: "+40% заразности, бонус в жаре", cost: 7, mult: 1.4, climateBonus: "hot" },
+			{ id: "water2", name: "Передача водой II", desc: "+80% заразности в жарких", cost: 14, mult: 1.8, req: "water1", climateBonus: "hot" },
+			{ id: "blood1", name: "Передача кровью", desc: "+50% заразности, бонус в холоде", cost: 8, mult: 1.5, climateBonus: "cold" },
+			{ id: "insect1", name: "Насекомые-переносчики", desc: "+70% заразности в тропиках", cost: 12, mult: 1.7, climateBonus: "hot" },
+		]
+
+		const SYMPTOMS = [
+			{ id: "cough", name: "Кашель", desc: "+1 тяжесть", cost: 4, sev: 1, let: 0, aware: 0.5 },
+			{ id: "pneumonia", name: "Пневмония", desc: "+2 тяжесть, +1 летальность", cost: 9, sev: 2, let: 1, aware: 1.5, req: "cough" },
+			{ id: "sepsis", name: "Сепсис", desc: "+2 летальность", cost: 13, sev: 1, let: 2, aware: 2.0 },
+			{ id: "nephro", name: "Нефропатия", desc: "+3 летальность", cost: 18, sev: 1, let: 3, aware: 2.5, req: "sepsis" },
+			{ id: "necrosis", name: "Некроз тканей", desc: "+4 летальность", cost: 25, sev: 2, let: 4, aware: 3.0 },
+			{ id: "coma", name: "Кома", desc: "+5 летальность, критично", cost: 35, sev: 3, let: 5, aware: 4.0, req: "necrosis" },
+		]
+
+		const ABILITIES = [
+			{ id: "cold1", name: "Холодостойкость I", desc: "×1.5 заразности в холодных", cost: 6 },
+			{ id: "cold2", name: "Холодостойкость II", desc: "×2.0 заразности в холодных", cost: 12, req: "cold1" },
+			{ id: "heat1", name: "Жаростойкость I", desc: "×1.5 заразности в жарких", cost: 6 },
+			{ id: "heat2", name: "Жаростойкость II", desc: "×2.0 заразности в жарких", cost: 12, req: "heat1" },
+			{ id: "drugres", name: "Устойчивость к лекарствам", desc: "Лекарство замедляется на 40%", cost: 15 },
+			{ id: "reshuffle", name: "Генетический перестрой", desc: "Разово: −30% осведомлённости", cost: 18, oneTime: true },
+		]
+
+		let state
+
+		function initState(type) {
+			const p = PATHOGEN_TYPES[type]
+			state = {
+				running: false,
+				type: type,
+				pathogen: p,
+				dna: p.startDna,
+				infected: 0,
+				dead: 0,
+				cure: 0,
+				tick: 0,
+				owned: {},
+				countries: COUNTRIES.map(c => ({
+					...c,
+					healthy: c.pop,
+					infected: 0,
+					dead: 0,
+					awareness: 0,
+				})),
+				patientZero: Math.floor(Math.random() * COUNTRIES.length),
+				totalPop: COUNTRIES.reduce((s, c) => s + c.pop, 0),
+			}
+			// УВЕЛИЧЕНО: стартовое число заражённых с 30 до 200
+			state.countries[state.patientZero].infected = 200
+			state.countries[state.patientZero].healthy -= 200
+			state.infected = 200
+			document.getElementById("typeName").textContent = p.icon + " " + p.name
+			log(`Выбран патоген: ${p.name}. Пациент ноль: ${COUNTRIES[state.patientZero].flag} ${COUNTRIES[state.patientZero].name}`)
+			log(`⚠ Баланс ужесточён. ДНК мало, лекарство быстро. Думай!`)
+		}
+
+		function tick() {
+			if (!state.running) return
+			state.tick++
+
+			const p = state.pathogen
+
+			let globalInfectMult = 1
+			for (const t of TRANSMISSIONS) {
+				if (state.owned[t.id]) globalInfectMult *= t.mult
+			}
+
+			let totalSev = 0, totalLet = 0, totalAwareBonus = 0
+			for (const s of SYMPTOMS) {
+				if (state.owned[s.id]) {
+					totalSev += s.sev
+					totalLet += s.let
+					totalAwareBonus += s.aware
+				}
+			}
+
+			const hasDrugRes = state.owned["drugres"]
+
+			const baseInfectChance = 0.00025 * p.infectMult
+			const baseDeathChance = 0.00002 * p.deathMult
+			const baseSymptomRate = 0.0008 + totalSev * 0.0015
+
+			for (const c of state.countries) {
+				if (c.infected <= 0) continue
+
+				let climateMod = 1
+				if (state.owned["cold1"] && c.climate === "cold") climateMod *= 1.5 * p.climateBonusMult
+				if (state.owned["cold2"] && c.climate === "cold") climateMod *= (2.0 / 1.5) * p.climateBonusMult
+				if (state.owned["heat1"] && c.climate === "hot") climateMod *= 1.5 * p.climateBonusMult
+				if (state.owned["heat2"] && c.climate === "hot") climateMod *= (2.0 / 1.5) * p.climateBonusMult
+				if (state.owned["water1"] && c.climate === "hot") climateMod *= 1.2
+				if (state.owned["water2"] && c.climate === "hot") climateMod *= 1.3
+				if (state.owned["blood1"] && c.climate === "cold") climateMod *= 1.3
+				if (state.owned["insect1"] && c.climate === "hot") climateMod *= 1.4
+
+				const infectChance = baseInfectChance * globalInfectMult * climateMod * (1 - c.awareness * 0.7)
+				const contacts = Math.min(c.healthy, c.infected * 60)
+
+				// ИСПРАВЛЕНО: вероятностное округление вместо Math.floor
+				const rawInf = contacts * infectChance
+				let newInf = Math.floor(rawInf)
+				if (Math.random() < (rawInf - newInf)) newInf++
+
+				// ИСПРАВЛЕНО: минимальный гарант для старта эпидемии
+				if (newInf === 0 && c.infected > 0 && Math.random() < 0.4) newInf = 1
+
+				if (newInf > c.healthy) newInf = c.healthy
+				c.infected += newInf
+				c.healthy -= newInf
+				state.infected += newInf
+
+				const deathChance = baseDeathChance + totalLet * 0.00025
+				const rawDead = c.infected * deathChance
+				let newDead = Math.floor(rawDead)
+				if (Math.random() < (rawDead - newDead)) newDead++
+				if (newDead > c.infected) newDead = c.infected
+				c.dead += newDead
+				c.infected -= newDead
+				state.dead += newDead
+
+				if (c.infected > 0) {
+					const awarenessGrowth = baseSymptomRate * (c.infected / c.pop) * 60 + totalAwareBonus * 0.000008
+					c.awareness = Math.min(1, c.awareness + awarenessGrowth)
+				}
+			}
+
+			// ИСПРАВЛЕНО: порог международного распространения снижен с 300 до 50
+			if (state.tick % 5 === 0) {
+				const sources = state.countries.filter(c => c.infected > 50)
+				const spreadChance = 0.3 * (p.spreadBonus || 1)
+				if (sources.length > 0 && Math.random() < spreadChance) {
+					const src = sources[Math.floor(Math.random() * sources.length)]
+					const srcIdx = state.countries.indexOf(src)
+					const targetIdx = Math.floor(Math.random() * state.countries.length)
+					if (targetIdx !== srcIdx) {
+						const target = state.countries[targetIdx]
+						const transferred = Math.max(1, Math.floor(src.infected * 0.0015 * globalInfectMult))
+						if (target.infected === 0) {
+							src.infected -= transferred
+							target.infected += transferred
+							target.healthy -= transferred
+							log(`Болезнь проникла в ${target.flag} ${target.name}`)
+						}
+					}
+				}
+			}
+
+			// ИСПРАВЛЕНО: гарантированный минимальный доход ДНК при наличии заражённых
+			if (state.tick % 15 === 0 && state.infected > 0) {
+				const gained = Math.max(1, Math.floor(state.infected / 2_000_000 * p.dnaIncomeMult))
+					+ Math.floor(state.dead / 1_500_000 * p.dnaIncomeMult)
+				state.dna += gained
+				if (p.passiveDna && state.tick % 30 === 0) {
+					state.dna += 1
+				}
+			}
+
+			const maxAwareness = Math.max(...state.countries.map(c => c.awareness))
+			if (maxAwareness > 0.03) {
+				let cureRate = 0.06 * maxAwareness * p.cureMult
+				if (hasDrugRes) cureRate *= 0.6
+				state.cure = Math.min(100, state.cure + cureRate)
+			}
+
+			const allInfectedOrDead = state.countries.every(c => c.healthy === 0)
+
+			if (state.infected === 0 && state.dead < state.totalPop * 0.3 && state.tick > 100) {
+				const anyAlive = state.countries.some(c => c.healthy > 0 && c.infected === 0)
+				if (anyAlive) {
+					endGame(false, `Болезнь ${p.name} вымерла, не успев распространиться. Носители погибли слишком быстро.`)
+					return
+				}
+			}
+
+			if (state.cure >= 100) {
+				endGame(false, "Учёные разработали лекарство. Эпидемия остановлена.")
+			} else if (allInfectedOrDead && state.infected === 0) {
+				endGame(true, "Всё население Земли уничтожено.")
+			} else if (allInfectedOrDead) {
+				endGame(true, "Всё население заражено. Мир пал.")
+			}
+
+			render()
+		}
+
+		function buyUpgrade(category, id) {
+			const list = { transmission: TRANSMISSIONS, symptoms: SYMPTOMS, abilities: ABILITIES }[category]
+			const up = list.find(u => u.id === id)
+			if (!up || state.owned[id]) return
+			if (up.req && !state.owned[up.req]) {
+				log(`Требуется: ${list.find(u => u.id === up.req).name}`)
+				return
+			}
+			const cost = Math.ceil(up.cost * state.pathogen.costMult)
+			if (state.dna < cost) return
+			state.dna -= cost
+			state.owned[id] = true
+
+			if (id === "reshuffle") {
+				for (const c of state.countries) c.awareness *= 0.7
+				log(`⚡ Генетический перестрой! Осведомлённость −30%.`)
+			} else {
+				log(`+ ${up.name} (−${cost} ДНК)`)
+			}
+			render()
+		}
+
+		function render() {
+			document.getElementById("dna").textContent = state.dna
+			document.getElementById("infected").textContent = fmt(state.infected)
+			document.getElementById("dead").textContent = fmt(state.dead)
+			document.getElementById("cure").textContent = state.cure.toFixed(1) + "%"
+
+			renderMap()
+			renderCountries()
+			renderUpgrades("transmission", TRANSMISSIONS)
+			renderUpgrades("symptoms", SYMPTOMS)
+			renderUpgrades("abilities", ABILITIES)
+		}
+
+		function renderMap() {
+			const g = document.getElementById("mapCountries")
+			g.innerHTML = state.countries.map((c, i) => {
+				const pct = (c.infected + c.dead) / c.pop
+				const color = infectionColor(pct)
+				const isActive = c.infected > 0 && state.running
+				return `
+      <g>
+        <circle class="country-dot ${isActive ? 'pulsing' : ''}"
+                cx="${c.x}" cy="${c.y}" r="${c.r}"
+                fill="${color}" stroke="#000" stroke-width="1.5"
+                onclick="focusCountry(${i})" />
+        <text class="country-label" x="${c.x}" y="${c.y - c.r - 4}">${c.flag} ${c.name}</text>
+        <text class="country-pct" x="${c.x}" y="${c.y + 4}">${(pct * 100).toFixed(1)}%</text>
+      </g>`
+			}).join("")
+		}
+
+		function infectionColor(pct) {
+			if (pct === 0) return "#2a5a2a"
+			if (pct < 0.05) return "#aa0"
+			if (pct < 0.2) return "#f80"
+			if (pct < 0.5) return "#d33"
+			if (pct < 0.9) return "#800"
+			return "#200"
+		}
+
+		function focusCountry(i) {
+			const c = state.countries[i]
+			log(`${c.flag} ${c.name}: ${fmt(c.infected)} зараж., ${fmt(c.dead)} мерт., освед.: ${(c.awareness * 100).toFixed(0)}%`)
+		}
+
+		function renderCountries() {
+			const climateLabel = { cold: "❄ холод", temperate: "🌡 умерен.", hot: "🔥 жаркий" }
+			const cDiv = document.getElementById("countries")
+			cDiv.innerHTML = state.countries.map(c => {
+				const infPct = ((c.infected + c.dead) / c.pop * 100)
+				const deadPct = (c.dead / c.pop * 100)
+				return `
+      <div class="country">
+        <div class="head">
+          <span>${c.flag} ${c.name} <span class="climate-tag">${climateLabel[c.climate]}</span></span>
+          <span>${fmt(c.infected)} / ${fmt(c.pop)}</span>
+        </div>
+        <div class="bar">
+          <div class="fill" style="width:${infPct}%"></div>
+          <div class="dead" style="width:${deadPct}%"></div>
+        </div>
+      </div>`
+			}).join("")
+		}
+
+		function renderUpgrades(category, list) {
+			const container = document.getElementById(`tab-${category}`)
+			const costMult = state.pathogen.costMult
+			container.innerHTML = list.map(u => {
+				const owned = state.owned[u.id]
+				const locked = u.req && !state.owned[u.req]
+				const cost = Math.ceil(u.cost * costMult)
+				const canAfford = state.dna >= cost
+				const disabled = owned || locked || !canAfford
+
+				let statusText = ""
+				if (owned) statusText = "✓"
+				else if (locked) statusText = "🔒"
+				else statusText = cost + " ДНК"
+
+				return `
+      <div class="upgrade ${owned ? 'owned' : ''}">
+        <div class="name">
+          <span>${u.name}</span>
+          <span>${statusText}</span>
+        </div>
+        <div class="desc">${u.desc}${u.req ? ' (требуется: ' + list.find(x => x.id === u.req).name + ')' : ''}</div>
+        <button ${disabled ? 'disabled' : ''} onclick="buyUpgrade('${category}','${u.id}')">
+          ${owned ? 'Куплено' : locked ? 'Заблокировано' : 'Купить'}
+        </button>
+      </div>`
+			}).join("")
+		}
+
+		function fmt(n) {
+			if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + "M"
+			if (n >= 1_000) return (n / 1_000).toFixed(1) + "K"
+			return n.toString()
+		}
+
+		function log(msg) {
+			const el = document.getElementById("log")
+			const d = document.createElement("div")
+			d.textContent = `[${state.tick}] ${msg}`
+			el.appendChild(d)
+			el.scrollTop = el.scrollHeight
+		}
+
+		function endGame(win, text) {
+			state.running = false
+			clearInterval(interval)
+			document.getElementById("endTitle").textContent = win ? "☣ ПОБЕДА ☣" : "✖ ПОРАЖЕНИЕ ✖"
+			document.getElementById("endText").textContent = text
+			document.getElementById("overlay").classList.add("show")
+		}
+
+		function selectType(type) {
+			document.getElementById("typeSelect").classList.add("hidden")
+			initState(type)
+			document.getElementById("startBtn").disabled = false
+			render()
+		}
+
+		let interval
+		document.getElementById("startBtn").onclick = () => {
+			if (state.running) return
+			state.running = true
+			document.getElementById("startBtn").disabled = true
+			document.getElementById("pauseBtn").disabled = false
+			interval = setInterval(tick, 200)
+		}
+		document.getElementById("pauseBtn").onclick = () => {
+			state.running = false
+			clearInterval(interval)
+			document.getElementById("startBtn").disabled = false
+			document.getElementById("pauseBtn").disabled = true
+		}
+		document.getElementById("resetBtn").onclick = () => {
+			clearInterval(interval)
+			document.getElementById("log").innerHTML = ""
+			document.getElementById("typeSelect").classList.remove("hidden")
+			document.getElementById("startBtn").disabled = true
+			document.getElementById("pauseBtn").disabled = true
+			state = null
+			render()
+		}
+
+		document.querySelectorAll(".tab").forEach(tab => {
+			tab.onclick = () => {
+				document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"))
+				document.querySelectorAll(".tab-content").forEach(t => t.classList.remove("active"))
+				tab.classList.add("active")
+				document.getElementById(`tab-${tab.dataset.tab}`).classList.add("active")
+			}
+		})
+
+		state = { dna: 0, infected: 0, dead: 0, cure: 0, tick: 0, countries: [], owned: {}, pathogen: PATHOGEN_TYPES.bacteria }
+		render();
+	</script>
+
+</body>
+
+</html>
